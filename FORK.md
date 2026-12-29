@@ -1,0 +1,86 @@
+# Fork notes
+
+[l3tnun/EPGStation](https://github.com/l3tnun/EPGStation) v2.10.0のforkである. 本家のv3は全面的な書き直しのため, 丸ごとは追わず, 必要な修正だけを取り込む. この文書は, 本家をどこまで確認し, 何を取り込み, 何を見送ったかの台帳である.
+
+## 現状
+
+| 項目 | 値 |
+|---|---|
+| 基点 | 本家v2.10.0 (`5cf2ea38`) |
+| 確認済みの範囲 | 本家の `v3` branchの `807c5781` (2026-10-28) まで. 最新のtagは `v3.0.0-beta4`. 次回はこれより後を見る |
+| 最新のrelease | `release/2.10.0-fork.3` |
+| image | `ghcr.io/funkest/epgstation-fork:<版>` と `:debian` (最新のrelease. arm64) |
+| Node.js | 18 (2025-04-30にsupport終了) |
+| 既知の脆弱性 (`npm audit --omit=dev`) | server 33件 (critical 1), client 8件 (critical 0) |
+
+- `master`: 本家の写し. 変更しない
+- `fork/main`: 本番用. 既定branch
+
+### 本家から取り込んだもの
+
+v3のcodeはそのままでは当たらないため, いずれもv2のcodeへ書き起こした.
+
+| release | 本家のissue / commit | 内容 |
+|---|---|---|
+| fork.2 | #603 / `e18c4bec` | drop checkが録画の先頭を数え漏らす問題を修正 |
+| fork.3 | #724 / `e18c4bec` | 録画streamの要求に応答が無い時, 30秒で打ち切って5秒後に再試行する. streamを得られない間は番組の終了時刻まで続ける. tunerの不足 (503) と, streamを得た後の失敗は, 従来どおり4回で失敗とする |
+| fork.3 | #701 / `e18c4bec` | 手動の時刻指定予約が, 再起動の後に録画されない問題を修正 |
+
+### forkで加えたもの
+
+| release | 内容 |
+|---|---|
+| fork.1 | arm64のimageをbuildするworkflow, 開発用のMariaDBの定義 |
+| fork.1 | 録画の失敗と理由の表示 (`recorded.endStatus`, `recorded.failReason`), 空の録画entryの抑止 |
+| fork.1 | 録画の中断, tunerの使用状況の表示, tunerの競合の原因を示すdialog |
+| fork.1 | video fileの無い録画をUIから削除できない問題と, 時刻指定予約を削除できない問題の修正 |
+| fork.3 | `npm audit fix` (互換範囲の更新のみ. serverは48件から, clientは13件から減った) |
+| fork.3 | 録画部分の通し試験 (`test/fork-e2e`) |
+
+### 見送ったもの
+
+| 本家のissue / commit | 内容 | 理由と, 再検討する時 |
+|---|---|---|
+| #744 / `36c0db5e` | 録画streamの接続を使い回さない | Node.js 18は接続を使い回さないため起きない見込み. **Node.jsを上げる時に必ず併せて入れる.** 入れないと録画の先頭が欠ける |
+| #713 | Node.js 22で予約が始まらないことがある | v3は予約のtimerを作り直して対処した. Node.jsを上げる時に, 予約の開始を長期に検証する |
+| (依存の残り) | 版を固定している直接の依存 (`express`, `body-parser`, `socket.io`, `axios`, `multer`, `typeorm`, `sqlite3` 等) の脆弱性 | 外部に公開しない前提で据え置く. 公開する時, またはNode.jsを上げる時 |
+| #727 / `a11abf0d` | 正規表現の検索語の全角を半角へ変換 | 正規表現を使うruleが無い. 使い始めた時 |
+| `5aebc664` | 録画の書き込みbufferを1 MiBへ拡大 | 書き込みの遅れによる欠落が起きていない. 起きた時 |
+| `96553f63` | 録画fileをdiskへ書き切ってから完了を通知 | 録画の直後に電源が落ちた時だけ効く. 録画直後のfileの破損が起きた時 |
+
+### 対象外
+
+v3だけにある画面, 新機能 (BS4K, encodeの待ち行列等), test, 文書. v3は約290 commitあり, 中身まで読んだのは録画に関わる一部で, 残りは件名で判断した.
+
+## 取り込みの方法
+
+判断の基準は「録画の失敗を防ぐ修正」と「脆弱性の修正」である. 新機能は原則見送る.
+
+1. 確認済みの範囲より後のcommitと, 本家で動きのあったissueを読む. v3は変更が多いため, **利用者の報告であるissueから入る方が漏れにくい.** closeされたissueが, v2のcodeに残っていないかを見る.
+
+    ```bash
+    git fetch upstream --tags
+    git log --reverse --no-merges --format='%n######## %h %cs %s%n%b' <確認済みのcommit>..upstream/v3
+    gh issue list -R l3tnun/EPGStation --state all --limit 60 --search 'updated:><前回の日付> sort:updated-desc'
+    ```
+
+2. 修正はv2のcodeへ書き起こす. **本家の直し方が前提とするものも確かめる.** 例えば #724 は, 打ち切りだけを移すと, 開始の遅れた番組を録り逃す. Mirakurunは番組が放送波の上で始まるまで応答しないためで, 本家は終了時刻までの再試行と組にしている.
+3. 依存も見る: serverと `client/` のそれぞれで `npm audit --omit=dev`.
+4. DBのschemaの変更は, tableや列の追加に限る. imageを戻すだけで, 前の版へ切り戻せるようにするためである.
+5. 試験する (約3分. Dockerだけで動き, Mirakurunもtunerも要らない). 直した点の場面を足し, 直す前のcodeで失敗することも確かめる.
+
+    ```bash
+    test/fork-e2e/run.sh
+    ```
+
+    偽のMirakurunを相手に, 予約, 再起動, 録画を通す. 応答しない, 開始が遅れる, tunerが無い, 接続が切れる, 途中で予約を消す, の各場面を含む. 待ち時間は短縮している. 画面は含まないので, `client/` を変えた時は別に `npm run build` と表示を確かめる.
+6. この文書の「現状」と「経緯」を改め, `fork/main` へpushする.
+7. `release/2.10.0-fork.<N>` のtagをpushすると, GitHub Actionsがimageをbuildする.
+
+## 経緯
+
+新しいものを上に置く.
+
+- 2026-12-29: fork.3. fork.2の時は, 候補をissueの一部から拾っただけで漏れがあった. 本家のissueを見直し, #724と #701 がforkにも残ることを通し試験で確かめてから直した
+- 2026-12-29: fork.2. #603を反映
+- 2026-07-15: fork.1. 本家v2.10.0を基点に, 独自の機能を加えた

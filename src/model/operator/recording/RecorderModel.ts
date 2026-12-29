@@ -158,7 +158,11 @@ class RecorderModel implements IRecorderModel {
             return;
         }
 
-        this.log.system.info(`preprec: ${this.reserve.id}`);
+        // 終了時刻まで再試行を続ける場合があるため, 4 回目より後は 10 回に 1 回だけ記録する
+        const isNeedLog = retry <= RecorderModel.PREP_RETRY_MAX || retry % 10 === 0;
+        if (isNeedLog === true) {
+            this.log.system.info(`preprec: ${this.reserve.id}`);
+        }
 
         this.isPrepRecording = true;
         this.isRecording = false;
@@ -170,6 +174,7 @@ class RecorderModel implements IRecorderModel {
         }
 
         // 番組ストリームを取得する
+        let isStreamAcquired = false;
         try {
             // 番組開始時刻が変更されたことに伴い番組間に重なりが生じ、当該番組が削除されている
             // NOTE: mirakurunの不具合に対処
@@ -186,6 +191,7 @@ class RecorderModel implements IRecorderModel {
 
             this.abortController = new AbortController();
             this.stream = await this.streamCreator.create(this.reserve, this.abortController.signal);
+            isStreamAcquired = true;
 
             // 録画準備のキャンセル or ストリーム取得中に予約が削除されていないかチェック
             if ((await this.reserveDB.findId(this.reserve.id)) === null) {
@@ -202,9 +208,20 @@ class RecorderModel implements IRecorderModel {
                 return;
             }
 
-            this.log.system.error(`preprec failed: ${this.reserve.id}`);
-            this.log.system.error(err);
-            if (retry < 3) {
+            if (isNeedLog === true) {
+                this.log.system.error(`preprec failed: ${this.reserve.id}`);
+                this.log.system.error(err);
+            }
+
+            // stream を得られない失敗は, 番組の開始の遅れや mirakurun の再起動でも起こるため終了時刻まで続ける
+            // tuner の不足は続けても空く見込みが薄いため, 早めに失敗として知らせる
+            const isNeedRetryUntilEnd =
+                isStreamAcquired === false &&
+                RecorderModel.classifyPrepError(err) !== RecordedFailReason.TUNER_SHORTAGE;
+            if (
+                retry < RecorderModel.PREP_RETRY_MAX ||
+                (isNeedRetryUntilEnd === true && new Date().getTime() < this.reserve.endAt)
+            ) {
                 // retry
                 setTimeout(() => {
                     this.prepRecord(retry + 1);
@@ -1183,6 +1200,7 @@ namespace RecorderModel {
     export const CANCEL_EVENT = 'RecordingCancelEvent';
     export const START_RECORDING_EVENT = 'StartRecordingEvent';
     export const EVENT_RELAY_CHECK_TIME = 20 * 1000; // イベントリレーの確認時間 20秒
+    export const PREP_RETRY_MAX = 3; // 失敗の理由に依らず録画準備を再試行する回数
 }
 
 export default RecorderModel;

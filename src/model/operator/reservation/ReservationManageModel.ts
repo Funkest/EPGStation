@@ -1193,7 +1193,37 @@ class ReservationManageModel implements IReservationManageModel {
             await Util.sleep(10);
         }
 
+        // 手動の時刻指定予約は番組情報を持たず, 上の更新では差分が出ない
+        // 起動後の初回だけ差分として通知し, 録画タイマーを生成する (#701)
+        if (isFirstUpdate === true) {
+            await this.emitManualTimeSpecifiedReserves(isSuppressLog).catch(err => {
+                this.log.system.error('emit manual time specified reservations error');
+                this.log.system.error(err);
+            });
+        }
+
         this.log.system.info('all reservation update finish');
+    }
+
+    /**
+     * 手動の時刻指定予約を更新された予約として通知する
+     * @param isSuppressLog: boolean ログ出力を抑えるか
+     */
+    private async emitManualTimeSpecifiedReserves(isSuppressLog: boolean): Promise<void> {
+        const reserves: Reserve[] = [];
+        for (const reserveId of await this.reserveDB.getManualIds({ hasTimeReserve: true })) {
+            const reserve = await this.reserveDB.findId(reserveId);
+            if (reserve !== null && reserve.programId === null) {
+                reserves.push(reserve);
+            }
+        }
+
+        if (reserves.length > 0) {
+            this.reserveEvent.emitUpdated({
+                update: reserves,
+                isSuppressLog: isSuppressLog,
+            });
+        }
     }
 
     /**

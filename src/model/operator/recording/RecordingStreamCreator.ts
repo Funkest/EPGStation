@@ -245,7 +245,45 @@ export default class RecordingStreamCreator implements IRecordingStreamCreator {
             return this.getTimeSpecifiedStream(reserve, mirakurun, abortSignal);
         } else {
             // programId 指定予約
-            return mirakurun.getProgramStream({ id: reserve.programId, decode: true, signal: abortSignal });
+            const programId = reserve.programId;
+            return this.requestStream(
+                signal => mirakurun.getProgramStream({ id: programId, decode: true, signal: signal }),
+                abortSignal,
+            );
+        }
+    }
+
+    /**
+     * stream を要求する. 応答が無いまま RESPONSE_TIMEOUT を過ぎたら打ち切る (#724)
+     * 応答後の stream には影響しない
+     * @param request: stream を要求する関数
+     * @param abortSignal: AbortSignal 録画準備のキャンセル
+     * @return Promise<http.IncomingMessage>
+     */
+    private async requestStream(
+        request: (signal: AbortSignal) => Promise<http.IncomingMessage>,
+        abortSignal?: AbortSignal,
+    ): Promise<http.IncomingMessage> {
+        const controller = new AbortController();
+        if (typeof abortSignal !== 'undefined') {
+            if (abortSignal.aborted === true) {
+                controller.abort();
+            }
+            abortSignal.addEventListener('abort', () => controller.abort(), { once: true });
+        }
+
+        let isTimeout = false as boolean; // set in the timer below
+        const timerId = setTimeout(() => {
+            isTimeout = true;
+            controller.abort();
+        }, IRecordingStreamCreator.RESPONSE_TIMEOUT);
+
+        try {
+            return await request(controller.signal);
+        } catch (err: any) {
+            throw isTimeout === true ? new Error('StreamResponseTimeoutError') : err;
+        } finally {
+            clearTimeout(timerId);
         }
     }
 
@@ -275,15 +313,16 @@ export default class RecordingStreamCreator implements IRecordingStreamCreator {
         );
 
         // mirakurun から channel stream を受け取る
-        const channelStream = await mirakurun
-            .getServiceStream({ id: reserve.channelId, decode: true, signal: abortSignal })
-            .catch(err => {
-                this.log.system.error(`stream get error ${reserve.channelId}`);
-                this.log.system.error(err);
-                clearTimeout(this.timerIndex[reserve.id]);
-                delete this.timerIndex[reserve.id];
-                throw err;
-            });
+        const channelStream = await this.requestStream(
+            signal => mirakurun.getServiceStream({ id: reserve.channelId, decode: true, signal: signal }),
+            abortSignal,
+        ).catch(err => {
+            this.log.system.error(`stream get error ${reserve.channelId}`);
+            this.log.system.error(err);
+            clearTimeout(this.timerIndex[reserve.id]);
+            delete this.timerIndex[reserve.id];
+            throw err;
+        });
 
         // 終了時に timer をリセット
         channelStream.once('end', () => {
