@@ -360,20 +360,40 @@ class RecorderModel implements IRecorderModel {
                 });
             }
         });
-        this.stream.pipe(this.recFile);
 
-        // drop checker
-        if (this.config.isEnabledDropCheck === true) {
-            let dropFilePath: string | null = null;
+        // drop checker の準備は stream を流し始める前に済ませる
+        // 流し始めた後に await すると, その間のデータが録画ファイルにだけ流れて drop の集計から漏れる
+        // 時刻指定予約の stream は流れたまま渡されるので, 準備の間は止める. 再開は録画ファイルへの pipe が行う
+        let isDropCheckerPrepared = false;
+        if (this.config.isEnabledDropCheck === true && this.stream !== null) {
+            this.stream.pause();
             try {
-                await this.dropChecker.start(this.config.dropLog, recPath.fullPath, this.stream);
-                dropFilePath = this.dropChecker.getFilePath();
+                await this.dropChecker.prepare(this.config.dropLog, recPath.fullPath);
+                isDropCheckerPrepared = true;
             } catch (err: any) {
                 this.log.system.error(`drop check error: ${recPath.fullPath}`);
                 this.log.system.error(err);
-                dropFilePath = null;
             }
+        }
 
+        // 録画ファイルへの pipe と drop checker の attach の間に await を挟まない
+        // 準備の間に録画がキャンセルされると stream は null になる (後の StreamIsNull で終わる)
+        let dropFilePath: string | null = null;
+        if (this.stream !== null) {
+            this.stream.pipe(this.recFile);
+            if (isDropCheckerPrepared === true) {
+                try {
+                    this.dropChecker.attach(recPath.fullPath, this.stream);
+                    dropFilePath = this.dropChecker.getFilePath();
+                } catch (err: any) {
+                    this.log.system.error(`drop check error: ${recPath.fullPath}`);
+                    this.log.system.error(err);
+                }
+            }
+        }
+
+        // drop checker
+        if (this.config.isEnabledDropCheck === true) {
             // drop 情報を DB へ反映
             if (dropFilePath !== null) {
                 const dropLogFile = new DropLogFile();

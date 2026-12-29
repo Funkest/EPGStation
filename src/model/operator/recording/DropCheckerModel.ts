@@ -35,18 +35,26 @@ class DropCheckerModel implements IDropCheckerModel {
     }
 
     /**
-     * チェック開始
+     * チェックの準備
+     * ログファイルのパスを決めて空ファイルを生成する. ストリームを流し始めた後に await しないよう, attach の前に済ませる
      * @param logDirPath: string ログファイル保存先ディレクトリパス
      * @param srcFilePath: string ソースファイル ログファイル名生成に使用する
-     * @param stream: stream.Readable drop をチェックするストリーム
      * @return Promise<void>
      */
-    public async start(logDirPath: string, srcFilePath: string, readableStream: stream.Readable): Promise<void> {
+    public async prepare(logDirPath: string, srcFilePath: string): Promise<void> {
         this.dest = await this.getLogFilePath(logDirPath, srcFilePath);
 
         // 空ファイル生成
         await FileUtil.touchFile(this.dest);
+    }
 
+    /**
+     * チェック開始
+     * prepare の後に呼ぶ. await を挟まずにストリームへ繋ぐ
+     * @param srcFilePath: string ソースファイル
+     * @param readableStream: stream.Readable drop をチェックするストリーム
+     */
+    public attach(srcFilePath: string, readableStream: stream.Readable): void {
         this.transformStream = new stream.Transform({
             transform: function (chunk: any, _encoding: string, done: () => void): void {
                 this.push(chunk);
