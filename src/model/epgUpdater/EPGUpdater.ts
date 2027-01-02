@@ -17,8 +17,10 @@ class EPGUpdater implements IEPGUpdater {
     private lastUpdatedTime: number = 0;
     private lastDeletedTime: number = 0;
     private retryCount: number = 0;
+    private updatingAll: Promise<void> | null = null; // 実行中の全件更新
 
     private static readonly EVENT_STREAM_REONNECTION_MAX = 12;
+    private static readonly UPDATE_ALL_TIMEOUT = 11 * 60 * 1000; // 全件更新の完了を待つ上限. updateAll 内の error 出力 (10 分) より長くする
 
     constructor(
         @inject('ILoggerModel') logger: ILoggerModel,
@@ -43,7 +45,7 @@ class EPGUpdater implements IEPGUpdater {
             this.log.system.info('event stream started');
             this.retryCount = 0;
             try {
-                await this.updateManage.updateAll();
+                await this.updateAll();
                 this.notify();
             } catch (err: any) {
                 this.log.system.error('updateAll error');
@@ -80,6 +82,11 @@ class EPGUpdater implements IEPGUpdater {
         // 放送中や放送開始時刻が間近の番組は短いサイクルでDBへ保存する
         // NOTE: DB負荷などを考慮しEvent受信と同時のDB反映は見合わせる
         setInterval(async () => {
+            // 全件更新の間は何もしない. 全件更新は古い番組情報の削除も兼ねる (#751)
+            if (this.updatingAll !== null) {
+                return;
+            }
+
             const now = new Date().getTime();
 
             try {
@@ -92,7 +99,7 @@ class EPGUpdater implements IEPGUpdater {
                         this.updateMirakcEvent(updateInterval, now);
                     }
                 } else if (this.isEventStreamAlive === false && this.lastUpdatedTime + updateInterval * 1.5 <= now) {
-                    await this.updateManage.updateAll();
+                    await this.updateAll();
                     this.lastUpdatedTime = now;
                     // updateAll 後は全件数削除が行われるため削除時間も更新する
                     this.lastDeletedTime = now;
@@ -112,6 +119,33 @@ class EPGUpdater implements IEPGUpdater {
                 this.lastDeletedTime = now;
             }
         }, 10 * 1000);
+    }
+
+    /**
+     * 全件更新. 2 つが同時に走ると, 同じ table の全件の削除と挿入が DB で衝突する (#751)
+     * 実行中のものがあれば, その完了を待ってから改めて更新する. 実行中のものは event stream の
+     * 接続より前に番組情報を取得した可能性があり, その完了だけでは接続までの変更が漏れる
+     * mirakurun が応答しないまま待ち続けると以後の更新がすべて止まるため, 待つ時間に上限を設ける
+     */
+    private async updateAll(): Promise<void> {
+        while (this.updatingAll !== null) {
+            await this.updatingAll.catch(() => {});
+        }
+
+        let timerId: NodeJS.Timeout | undefined;
+        const timeout = new Promise<void>((_, reject) => {
+            timerId = setTimeout(() => {
+                reject(new Error('EPGUpdateAllTimeoutError'));
+            }, EPGUpdater.UPDATE_ALL_TIMEOUT);
+        });
+
+        this.updatingAll = Promise.race([this.updateManage.updateAll(), timeout]);
+        try {
+            await this.updatingAll;
+        } finally {
+            clearTimeout(timerId);
+            this.updatingAll = null;
+        }
     }
 
     /**

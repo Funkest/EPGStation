@@ -58,6 +58,10 @@ export default class MirakurunClientModel implements IMirakurunClientModel {
         }
 
         this.client.userAgent = `${pkg.name}/${pkg.version}`;
+
+        // 接続を使い回さない. Node.js 19 以降は既定で使い回すが, mirakurun が閉じた stream の接続で次の stream を
+        // 要求すると応答が返らず, 録画の先頭が欠ける (#744)
+        this.client.agent = false;
     }
 
     /**

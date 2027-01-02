@@ -122,20 +122,42 @@ class RecorderModel implements IRecorderModel {
             return false;
         }
 
-        // 待機時間を計算
-        let time = this.reserve.startAt - now - IRecordingStreamCreator.PREP_TIME;
-        if (time < 0) {
-            time = 0;
-        }
-
         // タイマーをセット
         if (this.timerId !== null) {
             clearTimeout(this.timerId);
         }
 
         if (isSuppressLog === false) {
-            this.log.system.info(`set timer: ${this.reserve.id}, ${time}`);
+            this.log.system.info(`set timer: ${this.reserve.id}, ${this.getTimeToPrep()}`);
         }
+        this.waitForPrep();
+
+        return true;
+    }
+
+    /**
+     * 録画準備の開始までの時間
+     * @return number ミリ秒. 過ぎている場合は 0
+     */
+    private getTimeToPrep(): number {
+        return Math.max(this.reserve.startAt - new Date().getTime() - IRecordingStreamCreator.PREP_TIME, 0);
+    }
+
+    /**
+     * 録画準備の開始まで待つ
+     * setTimeout は時計ではなく経過時間で動くため, 待つ間に時計が合わせ直されたり OS が休止したりすると
+     * 予約の時刻からずれる. 長い待機は TIMER_CHECK_INTERVAL ごとに分け, その都度時計を見直す (#713)
+     */
+    private waitForPrep(): void {
+        const time = this.getTimeToPrep();
+        if (time > RecorderModel.TIMER_CHECK_INTERVAL) {
+            this.timerId = setTimeout(() => {
+                this.waitForPrep();
+            }, RecorderModel.TIMER_CHECK_INTERVAL);
+
+            return;
+        }
+
         this.timerId = setTimeout(async () => {
             try {
                 this.prepRecord();
@@ -143,8 +165,6 @@ class RecorderModel implements IRecorderModel {
                 this.log.system.error(`failed prep record: ${this.reserve.id}`);
             }
         }, time);
-
-        return true;
     }
 
     /**
@@ -1200,6 +1220,7 @@ namespace RecorderModel {
     export const CANCEL_EVENT = 'RecordingCancelEvent';
     export const START_RECORDING_EVENT = 'StartRecordingEvent';
     export const EVENT_RELAY_CHECK_TIME = 20 * 1000; // イベントリレーの確認時間 20秒
+    export const TIMER_CHECK_INTERVAL = 60 * 1000; // 録画準備を待つ間に時計を見直す間隔
     export const PREP_RETRY_MAX = 3; // 失敗の理由に依らず録画準備を再試行する回数
 }
 
