@@ -1,26 +1,26 @@
 # Fork notes
 
-[l3tnun/EPGStation](https://github.com/l3tnun/EPGStation) v2.10.0のforkである. 本家のv3は全面的な書き直しのため, 丸ごとは追わず, 必要な修正だけを取り込む. この文書は, 本家をどこまで確認し, 何を取り込み, 何を見送ったかの台帳である.
+[l3tnun/EPGStation](https://github.com/l3tnun/EPGStation) v2.10.0のforkである. upstreamのv3は全面的な書き直しのため, 丸ごとは追わず, 必要な修正だけを取り込む. この文書は, upstreamをどこまで確認し, 何を取り込み, 何を見送ったかの台帳である.
 
 ## 現状
 
 | 項目 | 値 |
 |---|---|
-| 基点 | 本家v2.10.0 (`5cf2ea38`) |
-| 確認済みの範囲 | 本家の `v3` branchの `807c5781` (2026-10-28) まで. 最新のtagは `v3.0.0-beta4`. 次回はこれより後を見る |
+| 基点 | upstreamのv2.10.0 (`5cf2ea38`) |
+| 確認済みの範囲 | upstreamの `v3` branchの `807c5781` (2026-10-28) まで. 最新のtagは `v3.0.0-beta4`. 次回はこれより後を見る |
 | 最新のrelease | `release/2.10.0-fork.3` |
 | image | `ghcr.io/funkest/epgstation-fork:<版>` と `:debian` (最新のrelease. arm64) |
 | Node.js | 18 (2025-04-30にsupport終了) |
 | 既知の脆弱性 (`npm audit --omit=dev`) | server 33件 (critical 1), client 8件 (critical 0) |
 
-- `master`: 本家の写し. 変更しない
+- `master`: upstreamの写し. 変更しない
 - `fork/main`: 本番用. 既定branch
 
-### 本家から取り込んだもの
+### upstreamから取り込んだもの
 
 v3のcodeはそのままでは当たらないため, いずれもv2のcodeへ書き起こした.
 
-| release | 本家のissue / commit | 内容 |
+| release | upstreamのissue / commit | 内容 |
 |---|---|---|
 | fork.2 | #603 / `e18c4bec` | drop checkが録画の先頭を数え漏らす問題を修正 |
 | fork.3 | #724 / `e18c4bec` | 録画streamの要求に応答が無い時, 30秒で打ち切って5秒後に再試行する. streamを得られない間は番組の終了時刻まで続ける. tunerの不足 (503) と, streamを得た後の失敗は, 従来どおり4回で失敗とする |
@@ -39,14 +39,14 @@ v3のcodeはそのままでは当たらないため, いずれもv2のcodeへ書
 
 ### 見送ったもの
 
-| 本家のissue / commit | 内容 | 理由と, 再検討する時 |
+| upstreamのissue / commit | 内容 | 理由と, 再検討する時 |
 |---|---|---|
 | #744 / `36c0db5e` | 録画streamの接続を使い回さない | Node.js 18は接続を使い回さないため起きない見込み. **Node.jsを上げる時に必ず併せて入れる.** 入れないと録画の先頭が欠ける |
 | #713 | Node.js 22で予約が始まらないことがある | v3は予約のtimerを作り直して対処した. Node.jsを上げる時に, 予約の開始を長期に検証する |
-| #751 (v2.10.0の報告. 本家は未対応) | 起動時の番組情報の全件更新が10秒を超えると, 2回目が重なって走る | **このforkでも起きる** (2026-12の本番のlogで5回. うち1回はdeadlockのerror). MySQLでは片方だけが取り消され, もう片方が全件を書き終えるため, 録画への影響は見つかっていない. SQLiteでは以後の書き込みがすべて失敗する. 次にreleaseを作る時に, 1本にまとめる修正を入れる |
+| #751 (v2.10.0の報告. upstreamは未対応) | 起動時の番組情報の全件更新が10秒を超えると, 2回目が重なって走る | **このforkでも起きる** (2026-12の本番のlogで5回. うち1回はdeadlockのerror). MySQLでは片方だけが取り消され, もう片方が全件を書き終えるため, 録画への影響は見つかっていない. SQLiteでは以後の書き込みがすべて失敗する. 次にreleaseを作る時に, 1本にまとめる修正を入れる |
 | (依存の残り) | 版を固定している直接の依存 (`express`, `body-parser`, `socket.io`, `axios`, `multer`, `typeorm`, `sqlite3` 等) の脆弱性 | 外部に公開しない前提で据え置く. 公開する時, またはNode.jsを上げる時 |
 | #727 / `a11abf0d` | 正規表現の検索語の全角を半角へ変換 | 正規表現を使うruleが無い. 使い始めた時 |
-| `5aebc664` | 録画の書き込みbufferを1 MiBへ拡大 | 書き込みの遅れによる欠落が起きていない. 起きた時 |
+| `5aebc664` | 録画の書き込みbufferを1 MiBへ拡大 | 書き込みの遅れによるpacket lossが起きていない. 起きた時 |
 | `96553f63` | 録画fileをdiskへ書き切ってから完了を通知 | 録画の直後に電源が落ちた時だけ効く. 録画直後のfileの破損が起きた時 |
 
 ### 対象外
@@ -69,7 +69,7 @@ v3だけにある画面, 新機能 (BS4K, encodeの待ち行列等), test, 文�
 
 判断の基準は「録画の失敗を防ぐ修正」と「脆弱性の修正」である. 新機能は原則見送る.
 
-1. 確認済みの範囲より後のcommitと, 本家で動きのあったissueを読む. v3は変更が多いため, **利用者の報告であるissueから入る方が漏れにくい.** closeされたissueが, v2のcodeに残っていないかを見る.
+1. 確認済みの範囲より後のcommitと, upstreamで動きのあったissueを読む. v3は変更が多いため, **利用者の報告であるissueから入る方が漏れにくい.** closeされたissueが, v2のcodeに残っていないかを見る.
 
     ```bash
     git fetch upstream --tags
@@ -77,9 +77,9 @@ v3だけにある画面, 新機能 (BS4K, encodeの待ち行列等), test, 文�
     gh issue list -R l3tnun/EPGStation --state all --limit 60 --search 'updated:><前回の日付> sort:updated-desc'
     ```
 
-2. 修正はv2のcodeへ書き起こす. **本家の直し方が前提とするものも確かめる.** 例えば #724 は, 打ち切りだけを移すと, 開始の遅れた番組を録り逃す. Mirakurunは番組が放送波の上で始まるまで応答しないためで, 本家は終了時刻までの再試行と組にしている.
+2. 修正はv2のcodeへ書き起こす. **upstreamの直し方が前提とするものも確かめる.** 例えば #724 は, 打ち切りだけを移すと, 開始の遅れた番組を録り逃す. Mirakurunは番組が放送波の上で始まるまで応答しないためで, upstreamは終了時刻までの再試行と組にしている.
 3. 依存も見る: serverと `client/` のそれぞれで `npm audit --omit=dev`.
-4. DBのschemaの変更は, tableや列の追加に限る. imageを戻すだけで, 前の版へ切り戻せるようにするためである.
+4. DBのschemaの変更は, tableや列の追加に限る. imageを戻すだけで, 前の版へrollbackできるようにするためである.
 5. 試験する (約3分. Dockerだけで動き, Mirakurunもtunerも要らない). 直した点の場面を足し, 直す前のcodeで失敗することも確かめる.
 
     ```bash
@@ -94,6 +94,6 @@ v3だけにある画面, 新機能 (BS4K, encodeの待ち行列等), test, 文�
 
 新しいものを上に置く.
 
-- 2026-12-29: fork.3. fork.2の時は, 候補をissueの一部から拾っただけで漏れがあった. 本家のissueを見直し, #724と #701 がforkにも残ることを通し試験で確かめてから直した
+- 2026-12-29: fork.3. fork.2の時は, 候補をissueの一部から拾っただけで漏れがあった. upstreamのissueを見直し, #724と #701 がforkにも残ることを通し試験で確かめてから直した
 - 2026-12-29: fork.2. #603を反映
-- 2026-07-15: fork.1. 本家v2.10.0を基点に, 独自の機能を加えた
+- 2026-07-15: fork.1. upstreamのv2.10.0を基点に, 独自の機能を加えた
