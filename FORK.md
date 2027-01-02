@@ -7,7 +7,7 @@
 | 項目 | 値 |
 |---|---|
 | 基点 | upstreamのv2.10.0 (`5cf2ea38`) |
-| 確認済みの範囲 | upstreamの `v3` branchの `807c5781` (2026-10-28) まで. 最新のtagは `v3.0.0-beta4`. 次回はこれより後を見る |
+| 確認済みの範囲 | upstreamの `v3` branchの `807c5781` (2026-10-28) まで. 最新のtagは `v3.0.0-beta4`. 2027-01-02の時点で, これより後のcommitは無い. 次回はこれより後を見る |
 | 最新のrelease | `release/2.10.0-fork.4` |
 | image | `ghcr.io/funkest/epgstation-fork:<版>` と `:debian` (最新のrelease. arm64) |
 | Node.js | 24.24.0 (supportは2028-04-30まで). `Dockerfile.debian` と `test/fork-e2e/run.sh` の両方に書いてある |
